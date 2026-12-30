@@ -332,9 +332,18 @@
     .m-tp-sliders label { font-size: 11.5px; color: #d4d4d8; display: flex; flex-direction: column; gap: 3px; }
     .m-tp-sliders input[type="range"] { width: 100%; accent-color: var(--accent); }
     .m-tp-acts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 7px; }
-    .m-pip-video-hidden {
-      position: fixed; right: 0; bottom: 0; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; z-index: 1;
+    .m-pip-panel {
+      display: none; flex-direction: column; gap: 8px; padding: 10px 12px;
+      background: #10141c; border-bottom: 1px solid rgba(255,230,0,0.32); z-index: 4;
     }
+    .m-pip-panel.is-open { display: flex; }
+    .m-pip-video-box {
+      width: 100%; border-radius: 12px; overflow: hidden; background: #000;
+      border: 1.5px solid rgba(255,230,0,0.55); aspect-ratio: 16/9; max-height: 220px;
+    }
+    .m-pip-video-box video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
+    .m-pip-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .m-pip-status { font-size: 12px; color: #fde68a; line-height: 1.45; }
     .m-toast {
       position: fixed; left: 50%; bottom: calc(84px + var(--safe-bot)); transform: translateX(-50%);
       z-index: 260; background: rgba(16, 24, 21, 0.94); color: #fff;
@@ -429,6 +438,22 @@
       <button type="button" class="m-tp-mode-btn" id="m-tp-cam">📷 相机同屏录</button>
     </div>
     <div class="m-tp-tip" id="m-tp-tip" hidden></div>
+    <!-- 原生 H.264 MP4 画中画播放器（100% 兼容苹果 iOS Safari 系统画中画） -->
+    <div class="m-pip-panel" id="m-pip-panel">
+      <div class="m-pip-video-box">
+        <video id="m-pip-video" controls playsinline webkit-playsinline muted preload="auto"></video>
+      </div>
+      <div class="m-pip-row">
+        <button type="button" class="m-tp-btn is-on" id="m-pip-launch">🪟 点此弹出悬浮画中画</button>
+        <div style="display:flex;gap:4px">
+          <button type="button" class="m-tp-btn" data-pip-rate="0.75">0.75×</button>
+          <button type="button" class="m-tp-btn is-on" data-pip-rate="1">1.0×</button>
+          <button type="button" class="m-tp-btn" data-pip-rate="1.25">1.25×</button>
+          <button type="button" class="m-tp-btn" data-pip-rate="1.5">1.5×</button>
+        </div>
+      </div>
+      <div class="m-pip-status" id="m-pip-status">正在准备苹果原生画中画提词视频…</div>
+    </div>
     <div class="m-tp-stage" id="m-tp-stage">
       <video id="m-cam-video" class="m-cam-video is-front" autoplay playsinline webkit-playsinline muted></video>
       <div class="m-tp-float-box" id="m-tp-float-box">
@@ -440,8 +465,6 @@
       </div>
       <div class="m-tp-countdown" id="m-tp-countdown" hidden>3</div>
     </div>
-    <canvas id="m-pip-canvas" width="960" height="540" style="display:none"></canvas>
-    <video id="m-pip-video" class="m-pip-video-hidden" playsinline webkit-playsinline muted autoplay></video>
     <div class="m-tp-bar">
       <div class="m-tp-cam-bar">
         <button type="button" class="m-tp-btn" id="m-cam-flip">🔄 切镜头</button>
@@ -548,6 +571,28 @@
         b64ToBytes(env.ct)
       );
       return JSON.parse(new TextDecoder().decode(plainBuf));
+    }
+
+    async function decryptBinaryVideo(buf, passphrase) {
+      const u8 = new Uint8Array(buf);
+      if (u8.length < 52 || u8[0] !== 90 || u8[1] !== 71 || u8[2] !== 84 || u8[3] !== 80) {
+        throw new Error('加密提词视频格式无效');
+      }
+      const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      const iter = dv.getUint32(4, false);
+      const salt = u8.slice(8, 24);
+      const iv = u8.slice(24, 36);
+      const ct = u8.slice(36);
+      const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' },
+        keyMat,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+      );
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, ct);
+      return new Blob([plain], { type: 'video/mp4' });
     }
 
     async function fetchEncryptedEnvelope(forceNet = false) {
@@ -811,7 +856,7 @@
       }
     }
 
-    /* 手机悬浮提词器（系统画中画 PiP + 相机同屏半透明悬浮） */
+    /* 手机悬浮提词器（原生 H.264 MP4 系统画中画 PiP + 相机同屏半透明悬浮） */
     const tpEl = document.getElementById('m-tp');
     const tpScroll = document.getElementById('m-tp-scroll');
     const tpContent = document.getElementById('m-tp-content');
@@ -826,125 +871,21 @@
     const tpPipBtn = document.getElementById('m-tp-pip');
     const tpCamBtn = document.getElementById('m-tp-cam');
     const tpTip = document.getElementById('m-tp-tip');
-    const pipCanvas = document.getElementById('m-pip-canvas');
-    const pipCtx = pipCanvas.getContext('2d');
+    const pipPanel = document.getElementById('m-pip-panel');
     const pipVideo = document.getElementById('m-pip-video');
+    const pipLaunchBtn = document.getElementById('m-pip-launch');
+    const pipStatusEl = document.getElementById('m-pip-status');
     const camVideo = document.getElementById('m-cam-video');
     const camFlipBtn = document.getElementById('m-cam-flip');
     const camRecBtn = document.getElementById('m-cam-rec');
     const tpOpInp = document.getElementById('m-tp-op');
 
     let tpRunning = false, tpTimer = null, tpLastMs = 0, tpMirrorOn = false, tpHideCues = true, tpCurrentItem = null, wakeLock = null;
-    let pipStream = null, pipActive = false, pipScrollPx = 0, pipLines = [], pipLineH = 66, pipTotalH = 540, pipFontPx = 46;
+    let pipPanelOpen = false, pipActive = false, pipBlobUrl = '', pipLoadedId = '', pipLoadingPromise = null, pipRate = 1.0;
     let camStream = null, camActive = false, camFacing = 'user', mediaRec = null, recChunks = [];
 
     async function reqWakeLock() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
     function relWakeLock() { try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch {} }
-
-    function getTpPlainText() {
-      const raw = tpCurrentItem?.script?.full_script || '';
-      return tpHideCues ? stripCues(raw) : raw;
-    }
-
-    function rebuildPipLines() {
-      const W = pipCanvas.width;
-      const padX = 48;
-      const maxW = W - padX * 2;
-      pipFontPx = Math.round(Number(tpSize.value) * 1.48);
-      pipLineH = Math.round(pipFontPx * 1.46);
-      pipCtx.font = `800 ${pipFontPx}px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif`;
-      const paras = getTpPlainText().split(/\n+/).map((x) => x.trim()).filter(Boolean);
-      const out = [];
-      for (const p of paras) {
-        let cur = '';
-        for (const ch of p) {
-          const nxt = cur + ch;
-          if (pipCtx.measureText(nxt).width > maxW && cur) {
-            out.push(cur);
-            cur = ch;
-          } else {
-            cur = nxt;
-          }
-        }
-        if (cur) out.push(cur);
-        out.push(''); // 段落留白
-      }
-      pipLines = out;
-      pipTotalH = Math.max(pipCanvas.height, out.length * pipLineH + pipCanvas.height * 0.7);
-    }
-
-    function drawPipFrame() {
-      const W = pipCanvas.width, H = pipCanvas.height;
-      pipCtx.save();
-      pipCtx.fillStyle = '#090b10';
-      pipCtx.fillRect(0, 0, W, H);
-
-      // 顶部品牌细条 + 视线聚焦区（靠近上方前摄镜头）
-      pipCtx.fillStyle = '#145c4b';
-      pipCtx.fillRect(0, 0, W, 8);
-      const guideY = Math.round(H * 0.28);
-      pipCtx.fillStyle = 'rgba(255, 230, 0, 0.08)';
-      pipCtx.fillRect(0, guideY - Math.round(pipLineH * 0.62), W, Math.round(pipLineH * 1.24));
-
-      // 左右明黄视线指向三角
-      pipCtx.fillStyle = '#ffe600';
-      pipCtx.beginPath(); pipCtx.moveTo(10, guideY - 12); pipCtx.lineTo(30, guideY); pipCtx.lineTo(10, guideY + 12); pipCtx.fill();
-      pipCtx.beginPath(); pipCtx.moveTo(W - 10, guideY - 12); pipCtx.lineTo(W - 30, guideY); pipCtx.lineTo(W - 10, guideY + 12); pipCtx.fill();
-
-      // 文本滚动层（支持镜像翻转）
-      pipCtx.save();
-      if (tpMirrorOn) { pipCtx.translate(W, 0); pipCtx.scale(-1, 1); }
-      pipCtx.font = `800 ${pipFontPx}px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif`;
-      pipCtx.textAlign = 'left';
-      pipCtx.textBaseline = 'middle';
-      const startY = guideY - pipScrollPx;
-      for (let i = 0; i < pipLines.length; i++) {
-        const y = startY + i * pipLineH;
-        if (y < -pipLineH || y > H + pipLineH) continue;
-        const line = pipLines[i];
-        if (!line) continue;
-        const dist = Math.abs(y - guideY);
-        if (dist <= pipLineH * 0.56) {
-          pipCtx.fillStyle = '#ffe600';
-        } else if (y < guideY) {
-          pipCtx.fillStyle = 'rgba(255,255,255,0.42)';
-        } else {
-          pipCtx.fillStyle = '#f4f4f5';
-        }
-        pipCtx.fillText(line, 48, y);
-      }
-      pipCtx.restore();
-
-      // 底部进度条与状态徽标
-      const maxScroll = Math.max(1, pipTotalH - H * 0.5);
-      const ratio = Math.min(1, Math.max(0, pipScrollPx / maxScroll));
-      pipCtx.fillStyle = 'rgba(255,255,255,0.12)';
-      pipCtx.fillRect(0, H - 8, W, 8);
-      pipCtx.fillStyle = '#ffe600';
-      pipCtx.fillRect(0, H - 8, Math.round(W * ratio), 8);
-
-      pipCtx.fillStyle = tpRunning ? 'rgba(20,92,75,0.85)' : 'rgba(180,83,9,0.9)';
-      pipCtx.beginPath();
-      pipCtx.roundRect(W - 290, H - 46, 274, 30, 15);
-      pipCtx.fill();
-      pipCtx.fillStyle = '#fff';
-      pipCtx.font = '700 18px -apple-system, "PingFang SC", sans-serif';
-      pipCtx.textAlign = 'center';
-      pipCtx.textBaseline = 'middle';
-      pipCtx.fillText(tpRunning ? `● 提词滚动中 · ${Math.round(ratio * 100)}%` : '⏸ 已暂停（点悬浮窗继续）', W - 153, H - 31);
-      pipCtx.restore();
-    }
-
-    function ensurePipVideoReady() {
-      rebuildPipLines();
-      drawPipFrame();
-      if (!pipStream && typeof pipCanvas.captureStream === 'function') {
-        pipStream = pipCanvas.captureStream(30);
-        pipVideo.srcObject = pipStream;
-        pipVideo.muted = true;
-      }
-      if (pipVideo.paused) pipVideo.play().catch(() => {});
-    }
 
     function ensureScrollLoop() {
       if (tpTimer) return;
@@ -954,19 +895,8 @@
         const dt = Math.min(120, now - tpLastMs) / 1000;
         tpLastMs = now;
         if (tpRunning) {
-          const spd = Number(tpSpeed.value);
-          // 同步驱动 DOM 提词区与画中画 Canvas 滚动（即使切到后台相机 App，setInterval 仍持续推进画中画）
-          tpScroll.scrollTop += spd * 32 * dt;
-          pipScrollPx += spd * 46 * dt;
-          const maxPip = Math.max(1, pipTotalH - pipCanvas.height * 0.5);
-          const atDomEnd = !pipActive && (tpScroll.scrollTop + tpScroll.clientHeight >= tpScroll.scrollHeight - 4);
-          const atPipEnd = pipActive && (pipScrollPx >= maxPip);
-          if (atDomEnd || atPipEnd) {
-            stopTp();
-          }
-        }
-        if (pipActive || !tpEl.hidden) {
-          drawPipFrame();
+          tpScroll.scrollTop += Number(tpSpeed.value) * 32 * dt;
+          if (tpScroll.scrollTop + tpScroll.clientHeight >= tpScroll.scrollHeight - 4) stopTp();
         }
       }, 33);
     }
@@ -976,15 +906,12 @@
       const raw = tpCurrentItem.script?.full_script || '';
       tpContent.innerHTML = tpHideCues ? fmtPlainParas(stripCues(raw)) : fmtScriptHtml(raw);
       tpCuesBtn.textContent = tpHideCues ? '显示提示词' : '隐藏提示词';
-      rebuildPipLines();
-      drawPipFrame();
     }
 
     function stopTp() {
       tpRunning = false;
       tpToggle.textContent = '▶ 开始滚动';
       tpToggle.classList.add('is-on');
-      drawPipFrame();
     }
 
     function startTpNow() {
@@ -993,7 +920,6 @@
       tpToggle.textContent = '⏸ 暂停滚动';
       tpToggle.classList.remove('is-on');
       ensureScrollLoop();
-      drawPipFrame();
     }
 
     function startTpWithCountdown() {
@@ -1003,38 +929,57 @@
       tpCountdown.hidden = false;
       const iv = setInterval(() => {
         n -= 1;
-        if (n <= 0) {
-          clearInterval(iv);
-          tpCountdown.hidden = true;
-          startTpNow();
-        } else tpCountdown.textContent = String(n);
+        if (n <= 0) { clearInterval(iv); tpCountdown.hidden = true; startTpNow(); }
+        else tpCountdown.textContent = String(n);
       }, 600);
+    }
+
+    async function loadNativePipVideo(item) {
+      if (!item || !item.tp_enc) {
+        pipStatusEl.textContent = '本条暂未生成画中画提词视频，请在电脑端点击一次「一键推送最新文案」';
+        return false;
+      }
+      if (pipLoadedId === item.id && pipBlobUrl) return true;
+      if (pipLoadingPromise) return pipLoadingPromise;
+      pipStatusEl.textContent = '正在解密加载 iPhone 原生高清提词视频（仅首次加载）…';
+      pipLoadingPromise = (async () => {
+        try {
+          const resp = await fetch(item.tp_enc + '?v=5');
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const buf = await resp.arrayBuffer();
+          const blob = await decryptBinaryVideo(buf, state.passphrase);
+          if (pipBlobUrl) { try { URL.revokeObjectURL(pipBlobUrl); } catch {} }
+          pipBlobUrl = URL.createObjectURL(blob);
+          pipLoadedId = item.id;
+          pipVideo.src = pipBlobUrl;
+          pipVideo.muted = true;
+          pipVideo.playbackRate = pipRate;
+          pipVideo.load();
+          pipStatusEl.textContent = '✅ 已就绪！点上方黄色按钮「点此弹出悬浮画中画」（或播放后直接上滑打开相机，会自动弹出悬浮窗）。';
+          return true;
+        } catch (err) {
+          pipStatusEl.textContent = '加载提词视频失败：' + (err.message || '请检查网络后重试');
+          return false;
+        } finally {
+          pipLoadingPromise = null;
+        }
+      })();
+      return pipLoadingPromise;
     }
 
     function updatePipUi(active) {
       pipActive = active;
-      tpPipBtn.textContent = active ? '✕ 退出悬浮画中画' : '🪟 悬浮画中画';
-      tpTip.hidden = !active;
+      pipLaunchBtn.textContent = active ? '✕ 退出悬浮画中画' : '🪟 点此弹出悬浮画中画';
       if (active) {
-        tpTip.textContent = '✅ 悬浮提词已开启！现在直接切去打开手机「相机 / 抖音 / 剪映」，提词窗会自动浮在画面上（可拖到前置镜头正下方，点悬浮窗可暂停/继续）。';
+        pipStatusEl.textContent = '✅ 悬浮画中画已弹出！现在直接切去打开苹果「相机 / 抖音」，提词小窗会一直浮在画面最上方（点小窗可暂停/快退10秒）。';
       }
     }
 
-    // 同步画中画系统自带的播放/暂停按钮到文字滚动
-    pipVideo.addEventListener('pause', () => { if (pipActive && tpRunning) stopTp(); });
-    pipVideo.addEventListener('play', () => { if (pipActive && !tpRunning) startTpNow(); });
     pipVideo.addEventListener('enterpictureinpicture', () => updatePipUi(true));
     pipVideo.addEventListener('leavepictureinpicture', () => updatePipUi(false));
     pipVideo.addEventListener('webkitpresentationmodechanged', () => {
       updatePipUi(pipVideo.webkitPresentationMode === 'picture-in-picture');
     });
-
-    if ('mediaSession' in navigator) {
-      try {
-        navigator.mediaSession.setActionHandler('seekbackward', () => { pipScrollPx = Math.max(0, pipScrollPx - pipLineH * 2.5); drawPipFrame(); });
-        navigator.mediaSession.setActionHandler('seekforward', () => { pipScrollPx = Math.min(pipTotalH, pipScrollPx + pipLineH * 2.5); drawPipFrame(); });
-      } catch {}
-    }
 
     async function exitPipIfNeeded() {
       try {
@@ -1044,48 +989,79 @@
       updatePipUi(false);
     }
 
-    tpPipBtn.onclick = () => {
+    function triggerNativePipGesture() {
       if (pipActive) { exitPipIfNeeded(); return; }
-      ensurePipVideoReady();
-      // 同步当前 DOM 滚动进度到画中画
-      const domMax = Math.max(1, tpScroll.scrollHeight - tpScroll.clientHeight);
-      const pipMax = Math.max(1, pipTotalH - pipCanvas.height * 0.5);
-      if (tpScroll.scrollTop > 10) pipScrollPx = Math.round((tpScroll.scrollTop / domMax) * pipMax);
-      ensureScrollLoop();
-      if (!tpRunning) startTpNow();
-
-      // 优先 iOS Safari 原生画中画接口（必须在点击手势内同步触发）
-      try {
-        if (typeof pipVideo.webkitSetPresentationMode === 'function' && pipVideo.webkitSupportsPresentationMode && pipVideo.webkitSupportsPresentationMode('picture-in-picture')) {
-          pipVideo.webkitSetPresentationMode('picture-in-picture');
-          return;
-        }
-        if (typeof pipVideo.requestPictureInPicture === 'function') {
-          const p = pipVideo.requestPictureInPicture();
-          if (p && typeof p.catch === 'function') {
-            p.catch(() => {
-              pipVideo.play().then(() => pipVideo.requestPictureInPicture()).catch(() => {
-                toast('当前浏览器不支持系统画中画，请点右侧「📷 相机同屏」使用');
-              });
-            });
+      if (!pipVideo.src) {
+        toast('提词视频正在解密加载，请 1 秒后再点');
+        return;
+      }
+      pipVideo.muted = true;
+      pipVideo.playbackRate = pipRate;
+      // 苹果 iOS Safari：必须在点击手势内同步触发 play + webkitSetPresentationMode
+      const playPromise = pipVideo.play();
+      const tryEnter = () => {
+        try {
+          if (typeof pipVideo.webkitSetPresentationMode === 'function' && (!pipVideo.webkitSupportsPresentationMode || pipVideo.webkitSupportsPresentationMode('picture-in-picture'))) {
+            pipVideo.webkitSetPresentationMode('picture-in-picture');
+            return true;
           }
-          return;
+          if (typeof pipVideo.requestPictureInPicture === 'function') {
+            pipVideo.requestPictureInPicture().catch(() => {
+              toast('请点视频播放条右下角的「画中画」图标，或播放后直接上滑桌面自动悬浮');
+            });
+            return true;
+          }
+        } catch {}
+        return false;
+      };
+      if (pipVideo.readyState >= 2) {
+        if (!tryEnter()) {
+          toast('请直接播放上方视频后上滑回桌面打开相机，iPhone 会自动浮出画中画');
         }
-        toast('当前浏览器不支持系统画中画，请改用右侧「📷 相机同屏」模式');
-      } catch {
-        toast('呼出画中画失败，请确认 iPhone 设置→通用→画中画已开启，或改用「📷 相机同屏」');
+      } else if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(() => {
+          if (!tryEnter()) {
+            toast('视频已播放！直接上滑回桌面打开相机，iPhone 会自动浮出画中画');
+          }
+        }).catch(() => {
+          toast('请先点一下上方视频里的播放按钮，再点「点此弹出悬浮画中画」');
+        });
+      }
+    }
+
+    tpPipBtn.onclick = async () => {
+      stopCameraMode();
+      pipPanelOpen = !pipPanelOpen;
+      pipPanel.classList.toggle('is-open', pipPanelOpen);
+      tpPipBtn.textContent = pipPanelOpen ? '收起画中画' : '🪟 悬浮画中画';
+      if (pipPanelOpen && tpCurrentItem) {
+        const ok = await loadNativePipVideo(tpCurrentItem);
+        if (ok) {
+          pipVideo.muted = true;
+          pipVideo.playbackRate = pipRate;
+          pipVideo.play().catch(() => {});
+        }
+      } else {
+        pipVideo.pause();
+        exitPipIfNeeded();
       }
     };
 
+    pipLaunchBtn.onclick = triggerNativePipGesture;
+
+    document.querySelectorAll('[data-pip-rate]').forEach((b) => {
+      b.onclick = () => {
+        pipRate = Number(b.dataset.pipRate) || 1.0;
+        pipVideo.playbackRate = pipRate;
+        document.querySelectorAll('[data-pip-rate]').forEach((x) => x.classList.toggle('is-on', x === b));
+        toast(`提词速度已调至 ${pipRate}×`);
+      };
+    });
+
     /* 相机同屏半透明悬浮提词模式 */
     function stopCameraMode() {
-      if (mediaRec && mediaRec.state !== 'inactive') {
-        try { mediaRec.stop(); } catch {}
-      }
-      if (camStream) {
-        camStream.getTracks().forEach((t) => t.stop());
-        camStream = null;
-      }
+      if (mediaRec && mediaRec.state !== 'inactive') { try { mediaRec.stop(); } catch {} }
+      if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
       camVideo.srcObject = null;
       camActive = false;
       tpEl.classList.remove('is-cam');
@@ -1124,27 +1100,25 @@
     }
 
     tpCamBtn.onclick = () => {
-      if (camActive) { stopCameraMode(); if (!pipActive) tpTip.hidden = true; }
-      else { exitPipIfNeeded(); startCameraMode(); }
+      if (camActive) { stopCameraMode(); tpTip.hidden = true; }
+      else {
+        pipPanelOpen = false;
+        pipPanel.classList.remove('is-open');
+        tpPipBtn.textContent = '🪟 悬浮画中画';
+        pipVideo.pause();
+        exitPipIfNeeded();
+        startCameraMode();
+      }
     };
-    camFlipBtn.onclick = () => {
-      camFacing = camFacing === 'user' ? 'environment' : 'user';
-      if (camActive) startCameraMode();
-    };
+    camFlipBtn.onclick = () => { camFacing = camFacing === 'user' ? 'environment' : 'user'; if (camActive) startCameraMode(); };
     tpOpInp.oninput = () => {
       document.getElementById('m-tp-op-v').textContent = tpOpInp.value + '%';
       tpFloatBox.style.setProperty('--tp-op', String(Number(tpOpInp.value) / 100));
     };
     camRecBtn.onclick = () => {
       if (!camStream) return;
-      if (mediaRec && mediaRec.state === 'recording') {
-        mediaRec.stop();
-        return;
-      }
-      if (typeof MediaRecorder === 'undefined') {
-        toast('当前浏览器不支持网页直录，建议点左侧「🪟 悬浮画中画」切去苹果原相机录');
-        return;
-      }
+      if (mediaRec && mediaRec.state === 'recording') { mediaRec.stop(); return; }
+      if (typeof MediaRecorder === 'undefined') { toast('当前浏览器不支持网页直录，请用左侧「🪟 悬浮画中画」切苹果原相机录'); return; }
       recChunks = [];
       try {
         const mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
@@ -1158,9 +1132,7 @@
           const a = document.createElement('a');
           a.href = url;
           a.download = `${(tpCurrentItem?.short_topic || '口播录像').slice(0, 18)}.${mime.includes('mp4') ? 'mp4' : 'webm'}`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
+          document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           toast('✅ 录像已导出保存');
         };
@@ -1172,41 +1144,40 @@
       }
     };
 
-    // 相机同屏下允许手指拖动悬浮提词框上下位置
     let dragStartY = 0, boxStartTop = 10;
     tpDrag.addEventListener('pointerdown', (e) => {
       if (!camActive) return;
-      dragStartY = e.clientY;
-      boxStartTop = tpFloatBox.offsetTop;
-      tpDrag.setPointerCapture(e.pointerId);
+      dragStartY = e.clientY; boxStartTop = tpFloatBox.offsetTop; tpDrag.setPointerCapture(e.pointerId);
     });
     tpDrag.addEventListener('pointermove', (e) => {
       if (!camActive || !tpDrag.hasPointerCapture(e.pointerId)) return;
       const stageH = document.getElementById('m-tp-stage').clientHeight;
       const maxTop = Math.max(10, stageH - tpFloatBox.offsetHeight - 10);
-      const nextTop = Math.min(maxTop, Math.max(6, boxStartTop + (e.clientY - dragStartY)));
-      tpFloatBox.style.top = nextTop + 'px';
+      tpFloatBox.style.top = Math.min(maxTop, Math.max(6, boxStartTop + (e.clientY - dragStartY))) + 'px';
     });
 
     function openTeleprompter(item) {
       tpCurrentItem = item;
       document.getElementById('m-tp-title').textContent = `#${String(item._seq).padStart(2, '0')} ${item.short_topic}`;
       tpContent.style.fontSize = tpSize.value + 'px';
-      pipScrollPx = 0;
       renderTpText();
       tpScroll.scrollTop = 0;
       stopTp();
       tpCountdown.hidden = true;
       tpTip.hidden = true;
+      pipPanelOpen = false;
+      pipPanel.classList.remove('is-open');
+      tpPipBtn.textContent = '🪟 悬浮画中画';
       tpEl.hidden = false;
       document.body.style.overflow = 'hidden';
       reqWakeLock();
-      ensurePipVideoReady();
-      ensureScrollLoop();
+      // 提前后台静默解密本条原生 MP4，点击画中画时秒开
+      loadNativePipVideo(item).catch(() => {});
     }
 
     document.getElementById('m-tp-close').onclick = () => {
       stopTp();
+      pipVideo.pause();
       exitPipIfNeeded();
       stopCameraMode();
       if (tpTimer) { clearInterval(tpTimer); tpTimer = null; }
@@ -1221,10 +1192,10 @@
       if (tpRunning) stopTp();
       else startTpNow();
     };
-    document.getElementById('m-tp-reset').onclick = () => { stopTp(); tpScroll.scrollTop = 0; pipScrollPx = 0; drawPipFrame(); };
-    tpSize.oninput = () => { document.getElementById('m-tp-sz-v').textContent = tpSize.value; tpContent.style.fontSize = tpSize.value + 'px'; rebuildPipLines(); drawPipFrame(); };
+    document.getElementById('m-tp-reset').onclick = () => { stopTp(); tpScroll.scrollTop = 0; pipVideo.currentTime = 0; };
+    tpSize.oninput = () => { document.getElementById('m-tp-sz-v').textContent = tpSize.value; tpContent.style.fontSize = tpSize.value + 'px'; };
     tpSpeed.oninput = () => { document.getElementById('m-tp-sp-v').textContent = Number(tpSpeed.value).toFixed(1); };
-    tpMirror.onclick = () => { tpMirrorOn = !tpMirrorOn; tpScroll.classList.toggle('is-mirror', tpMirrorOn); tpMirror.classList.toggle('is-on', tpMirrorOn); drawPipFrame(); };
+    tpMirror.onclick = () => { tpMirrorOn = !tpMirrorOn; tpScroll.classList.toggle('is-mirror', tpMirrorOn); tpMirror.classList.toggle('is-on', tpMirrorOn); };
     tpCuesBtn.onclick = () => { tpHideCues = !tpHideCues; renderTpText(); };
 
     document.getElementById('m-search').oninput = (e) => { state.filter.query = e.target.value.trim(); renderAll(); };
