@@ -1,4 +1,4 @@
-const CACHE = 'zg-shoot-pwa-v5';
+const CACHE = 'zg-shoot-pwa-v6';
 const SHELL = ['./', './index.html', './manifest.json', './icon-180.png', './icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });

@@ -251,7 +251,7 @@
     }
 
     /* 手机全屏 + 悬浮画中画 + 相机同屏提词器 */
-    .m-tp { position: fixed; inset: 0; z-index: 90; background: #000; color: #fff; display: flex; flex-direction: column; }
+    .m-tp { position: fixed; inset: 0; width: 100vw; max-width: 100%; overflow: hidden; z-index: 90; background: #000; color: #fff; display: flex; flex-direction: column; }
     .m-tp[hidden] { display: none; }
     .m-tp-top {
       padding: calc(10px + var(--safe-top)) 10px 8px;
@@ -326,12 +326,12 @@
       background: rgba(18, 18, 22, 0.96); border-top: 1px solid rgba(255,255,255,0.14);
       display: flex; flex-direction: column; gap: 8px; z-index: 4;
     }
-    .m-tp-cam-bar { display: none; grid-template-columns: 1fr 1.25fr 1fr; gap: 7px; align-items: center; }
+    .m-tp-cam-bar { display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 6px; align-items: center; }
     .m-tp.is-cam .m-tp-cam-bar { display: grid; }
-    .m-tp-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .m-tp-sliders label { font-size: 11.5px; color: #d4d4d8; display: flex; flex-direction: column; gap: 3px; }
+    .m-tp-sliders { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    .m-tp-sliders label { font-size: 11.5px; color: #d4d4d8; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
     .m-tp-sliders input[type="range"] { width: 100%; accent-color: var(--accent); }
-    .m-tp-acts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 7px; }
+    .m-tp-acts { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
     .m-pip-panel {
       display: none; flex-direction: column; gap: 8px; padding: 10px 12px;
       background: #10141c; border-bottom: 1px solid rgba(255,230,0,0.32); z-index: 4;
