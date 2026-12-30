@@ -260,7 +260,7 @@
     }
     .m-tp-title { font-size: 13px; font-weight: 700; color: #d4d4d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
     .m-tp-modes {
-      display: grid; grid-template-columns: 1.15fr 1fr; gap: 7px;
+      display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 7px;
       padding: 7px 10px; background: rgba(14, 16, 20, 0.96);
       border-bottom: 1px solid rgba(255,255,255,0.12); z-index: 4;
     }
@@ -425,8 +425,8 @@
       <button type="button" class="m-tp-btn" id="m-tp-close">✕ 关闭</button>
     </div>
     <div class="m-tp-modes">
-      <button type="button" class="m-tp-mode-btn is-pip" id="m-tp-pip">🪟 悬浮画中画（浮在相机上）</button>
-      <button type="button" class="m-tp-mode-btn" id="m-tp-cam">📷 相机同屏（边看边录）</button>
+      <button type="button" class="m-tp-mode-btn is-pip" id="m-tp-pip">🪟 悬浮画中画</button>
+      <button type="button" class="m-tp-mode-btn" id="m-tp-cam">📷 相机同屏录</button>
     </div>
     <div class="m-tp-tip" id="m-tp-tip" hidden></div>
     <div class="m-tp-stage" id="m-tp-stage">
@@ -1013,7 +1013,7 @@
 
     function updatePipUi(active) {
       pipActive = active;
-      tpPipBtn.textContent = active ? '✕ 退出悬浮画中画' : '🪟 悬浮画中画（浮在相机上）';
+      tpPipBtn.textContent = active ? '✕ 退出悬浮画中画' : '🪟 悬浮画中画';
       tpTip.hidden = !active;
       if (active) {
         tpTip.textContent = '✅ 悬浮提词已开启！现在直接切去打开手机「相机 / 抖音 / 剪映」，提词窗会自动浮在画面上（可拖到前置镜头正下方，点悬浮窗可暂停/继续）。';
@@ -1090,7 +1090,7 @@
       camActive = false;
       tpEl.classList.remove('is-cam');
       tpCamBtn.classList.remove('is-cam');
-      tpCamBtn.textContent = '📷 相机同屏（边看边录）';
+      tpCamBtn.textContent = '📷 相机同屏录';
       tpFloatBox.style.top = '';
     }
 
