@@ -79,31 +79,31 @@
 
     /* 顶部固定头 */
     .m-header {
-      position: sticky; top: 0; z-index: 40;
+      position: sticky; top: 0; z-index: 40; width: 100%; max-width: 100vw; overflow: hidden;
       background: linear-gradient(135deg, #165e4d 0%, #0d3a2f 100%);
       color: #fff;
       padding: calc(10px + var(--safe-top)) 12px 12px;
       box-shadow: 0 4px 16px rgba(10, 38, 31, 0.22);
     }
-    .m-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .m-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .m-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; }
+    .m-brand { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; overflow: hidden; }
     .m-logo {
-      width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+      width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0;
       background: var(--accent); color: var(--accent-ink);
-      font-weight: 900; font-size: 13px; display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 12.5px; display: flex; align-items: center; justify-content: center;
     }
-    .m-title-wrap { min-width: 0; }
-    .m-title { font-size: 15.5px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .m-sub { font-size: 11px; color: rgba(255,255,255,0.78); margin-top: 2px; }
-    .m-head-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .m-title-wrap { flex: 1; min-width: 0; overflow: hidden; }
+    .m-title { font-size: 15px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .m-sub { font-size: 11px; color: rgba(255,255,255,0.78); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .m-head-acts { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
     .m-prog-pill {
       background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22);
-      color: #fff; border-radius: 999px; padding: 4px 9px; font-size: 12px; font-weight: 700;
+      color: #fff; border-radius: 999px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; white-space: nowrap;
     }
     .m-prog-pill strong { color: var(--accent); }
     .m-icon-btn {
-      width: 32px; height: 32px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.24);
-      background: rgba(255,255,255,0.12); color: #fff; font-size: 14px;
+      width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.24);
+      background: rgba(255,255,255,0.12); color: #fff; font-size: 13.5px;
       display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
     }
 
@@ -576,7 +576,7 @@
       const total = state.items.length;
       const doneCnt = state.items.filter((x) => state.doneMap[x.id]).length;
       document.getElementById('m-prog-pill').innerHTML = `已拍 <strong>${doneCnt}</strong> / ${total}`;
-      document.getElementById('m-sub-info').textContent = `共 ${total} 条爆款选题 · 更新 ${state.updatedAt || '最新'}`;
+      document.getElementById('m-sub-info').textContent = `${total} 条 · 更新 ${state.updatedAt || '最新'}`;
       renderChipsAndAuthors();
 
       const filtered = getFiltered();
