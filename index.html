@@ -112,7 +112,35 @@
       position: sticky; top: calc(56px + var(--safe-top)); z-index: 30;
       background: rgba(244, 246, 245, 0.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--line);
-      padding: 10px 12px 8px;
+      padding: 8px 12px 8px;
+    }
+    .m-sec-switch {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px;
+      margin-bottom: 8px;
+    }
+    .m-sec-btn {
+      border: 1px solid var(--line); background: #fff; color: #36453f;
+      border-radius: 10px; height: 36px; padding: 0 8px; font-size: 13px; font-weight: 800;
+      cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+    }
+    .m-sec-btn.is-active {
+      background: var(--brand-dark); border-color: var(--brand-dark); color: var(--accent);
+      box-shadow: 0 3px 10px rgba(13, 61, 50, 0.2);
+    }
+    .m-done-group {
+      margin-top: 8px; border: 1.5px dashed #86efac; border-radius: 14px;
+      background: #f5fbf7; padding: 10px 10px 12px;
+    }
+    .m-done-summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; font-size: 13px; font-weight: 800; color: var(--ok); padding: 2px 4px;
+    }
+    .m-done-summary::-webkit-details-marker { display: none; }
+    .m-done-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .m-done-list .m-card.is-done { opacity: 0.9; }
+    .m-all-done {
+      background: var(--ok-bg); border: 1px solid #86efac; color: var(--ok);
+      border-radius: 12px; padding: 12px; font-size: 13.5px; font-weight: 700; text-align: center;
     }
     .m-search-row { display: flex; gap: 8px; align-items: center; }
     .m-search-box {
@@ -391,6 +419,10 @@
     </header>
 
     <section class="m-controls">
+      <div class="m-sec-switch" id="m-sec-switch">
+        <button type="button" class="m-sec-btn is-active" data-msec="benchmark">🎯 对标爆款 (0)</button>
+        <button type="button" class="m-sec-btn" data-msec="topic">💡 选题库 (0)</button>
+      </div>
       <div class="m-search-row">
         <div class="m-search-box">
           <span style="margin-right:6px;opacity:.6">🔍</span>
@@ -497,15 +529,20 @@
 
     const state = {
       source: 'cloud',
+      section: 'benchmark',
       passphrase: '',
       updatedAt: '',
+      topicUpdatedAt: '',
       items: [],
+      topicItems: [],
       doneMap: {},
+      doneGroupOpen: false,
       filter: { chip: 'ALL', author: 'ALL', query: '' },
       activeSeq: null,
       activeDtab: 'script',
       hideCues: false,
     };
+    const activeList = () => (state.section === 'topic' ? state.topicItems : state.items);
 
     const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const fmtWan = (n) => { const v = Number(n || 0); return v >= 10000 ? (v / 10000).toFixed(1) + '万' : v.toLocaleString('zh-CN'); };
@@ -625,7 +662,7 @@
       try { localStorage.setItem(DONE_KEY, JSON.stringify(state.doneMap)); } catch {}
       renderAll();
       if (state.activeSeq != null) renderDetail();
-      toast(state.doneMap[id] ? '✅ 已标记为已拍摄' : '已取消已拍标记');
+      toast(state.doneMap[id] ? '✅ 已标已拍，已自动移至底部小组' : '已取消已拍标记，回到待拍');
     }
 
     function normalizeItems(rawItems) {
@@ -635,15 +672,36 @@
       return [...newOnes, ...oldOnes].map((it, i) => ({ ...it, _seq: i + 1 }));
     }
 
+    function renderSectionSwitch() {
+      const bUndone = state.items.filter((x) => !state.doneMap[x.id]).length;
+      const tUndone = state.topicItems.filter((x) => !state.doneMap[x.id]).length;
+      const sw = document.getElementById('m-sec-switch');
+      sw.innerHTML = `
+        <button type="button" class="m-sec-btn ${state.section === 'benchmark' ? 'is-active' : ''}" data-msec="benchmark">🎯 对标爆款 (${bUndone}/${state.items.length})</button>
+        <button type="button" class="m-sec-btn ${state.section === 'topic' ? 'is-active' : ''}" data-msec="topic">💡 选题库 (${tUndone}/${state.topicItems.length})</button>`;
+      sw.querySelectorAll('[data-msec]').forEach((b) => {
+        b.onclick = () => {
+          if (state.section === b.dataset.msec) return;
+          state.section = b.dataset.msec;
+          state.filter = { chip: 'ALL', author: 'ALL', query: '' };
+          document.getElementById('m-search').value = '';
+          renderAll();
+        };
+      });
+    }
+
     function renderChipsAndAuthors() {
-      const items = state.items;
+      const items = activeList();
+      const isTopic = state.section === 'topic';
       const authors = [...new Set(items.map((x) => x.author).filter(Boolean))];
       const authSel = document.getElementById('m-author');
       const prevA = state.filter.author;
-      authSel.innerHTML = `<option value="ALL">全部博主(${authors.length})</option>` +
+      authSel.innerHTML = `<option value="ALL">全部作者(${authors.length})</option>` +
         authors.map((a) => `<option value="${esc(a)}" ${prevA === a ? 'selected' : ''}>${esc(a.split(/[（|]/)[0].slice(0, 10))}</option>`).join('');
 
-      const tiers = ['1万以下黑马', '1万-5万', '5万-10万', '10万以上'];
+      const tiers = isTopic
+        ? [...new Set(items.map((x) => x.tier || x.platform || '飞书选题').filter(Boolean))]
+        : ['1万以下黑马', '1万-5万', '5万-10万', '10万以上'];
       const newCnt = items.filter((x) => x.is_new_batch).length;
       const undoneCnt = items.filter((x) => !state.doneMap[x.id]).length;
       const doneCnt = items.length - undoneCnt;
@@ -652,7 +710,7 @@
         ...(newCnt ? [{ id: 'NEW', label: `🆕 新增 (${newCnt})`, isNew: true }] : []),
         { id: 'UNDONE', label: `待拍 (${undoneCnt})` },
         { id: 'DONE', label: `已拍 (${doneCnt})` },
-        ...tiers.filter((t) => items.some((x) => x.tier === t)).map((t) => ({ id: 'TIER:' + t, label: `${t} (${items.filter((x) => x.tier === t).length})` })),
+        ...tiers.filter((t) => items.some((x) => (x.tier || x.platform || '飞书选题') === t)).map((t) => ({ id: 'TIER:' + t, label: `${t} (${items.filter((x) => (x.tier || x.platform || '飞书选题') === t).length})` })),
       ];
       const host = document.getElementById('m-chips');
       host.innerHTML = chipsDef.map((c) =>
@@ -665,27 +723,63 @@
 
     function getFiltered() {
       const f = state.filter;
-      return state.items.filter((it) => {
+      return activeList().filter((it) => {
+        const itTier = it.tier || it.platform || '飞书选题';
         if (f.chip === 'NEW' && !it.is_new_batch) return false;
         if (f.chip === 'UNDONE' && state.doneMap[it.id]) return false;
         if (f.chip === 'DONE' && !state.doneMap[it.id]) return false;
-        if (f.chip.startsWith('TIER:') && it.tier !== f.chip.slice(5)) return false;
+        if (f.chip.startsWith('TIER:') && itTier !== f.chip.slice(5)) return false;
         if (f.author !== 'ALL' && it.author !== f.author) return false;
         if (f.query) {
           const q = f.query.toLowerCase();
-          const blob = [it.short_topic, it.author, it.tier, it.category_tag, it.title, it.script?.hook_3s, it.script?.full_script, it.breakdown?.why_viral].join(' ').toLowerCase();
+          const blob = [it.short_topic, it.author, itTier, it.platform, it.category_tag, it.title, it.script?.hook_3s, it.script?.full_script, it.breakdown?.why_viral].join(' ').toLowerCase();
           if (!blob.includes(q)) return false;
         }
         return true;
       });
     }
 
+    function renderCardHtml(it) {
+      const sc = it.script || {};
+      const done = Boolean(state.doneMap[it.id]);
+      const sa = String(it.author || it.platform || '飞书选题').split(/[（|]/)[0].slice(0, 12);
+      const tierTxt = it.tier || it.platform || '飞书选题';
+      return `
+        <article class="m-card ${done ? 'is-done' : ''}" data-open-seq="${it._seq}">
+          <div class="m-card-top">
+            <div class="m-tags">
+              <span class="m-pill is-seq">#${String(it._seq).padStart(2, '0')}</span>
+              ${it.is_new_batch ? `<span class="m-pill is-new">🆕 新增</span>` : ''}
+              <span class="m-pill is-brand">${esc(tierTxt)}</span>
+              ${it.total_inter ? `<span class="m-pill is-hot">🔥 ${fmtWan(it.total_inter)}</span>` : ''}
+            </div>
+            <button type="button" class="m-done-dot ${done ? 'is-done' : ''}" data-toggle-done="${esc(it.id)}">${done ? '✅ 已拍' : '⬜ 未拍'}</button>
+          </div>
+          <h2 class="m-card-title">${esc(it.short_topic)}</h2>
+          <div class="m-card-meta">
+            <span>👤 ${esc(sa)}</span>
+            <span>⏱ ${esc(sc.estimated_duration || ((it.duration_s || 0) + '秒'))}</span>
+            <span>🏷 ${esc(it.category_tag || '爆款选题')}</span>
+          </div>
+          ${sc.hook_3s ? `<div class="m-card-hook"><strong>钩子：</strong>${esc(sc.hook_3s)}</div>` : ''}
+          <div class="m-card-acts">
+            <button type="button" class="m-btn m-btn-primary" data-detail-seq="${it._seq}">📖 看文案/拆解</button>
+            <button type="button" class="m-btn m-btn-accent" data-tp-seq="${it._seq}">🪟 悬浮提词</button>
+            <button type="button" class="m-btn" data-copy-seq="${it._seq}">📋 复制</button>
+          </div>
+        </article>`;
+    }
+
     const listEl = document.getElementById('m-list');
     function renderAll() {
-      const total = state.items.length;
-      const doneCnt = state.items.filter((x) => state.doneMap[x.id]).length;
+      const items = activeList();
+      const total = items.length;
+      const doneCnt = items.filter((x) => state.doneMap[x.id]).length;
       document.getElementById('m-prog-pill').innerHTML = `已拍 <strong>${doneCnt}</strong> / ${total}`;
-      document.getElementById('m-sub-info').textContent = `${total} 条 · 更新 ${state.updatedAt || '最新'}`;
+      const secTitle = state.section === 'topic' ? '选题库' : '对标爆款';
+      const upd = state.section === 'topic' ? (state.topicUpdatedAt || state.updatedAt || '最新') : (state.updatedAt || '最新');
+      document.getElementById('m-sub-info').textContent = `${secTitle} ${total} 条 · 更新 ${upd}`;
+      renderSectionSwitch();
       renderChipsAndAuthors();
 
       const filtered = getFiltered();
@@ -694,54 +788,46 @@
         : `<span class="m-mode-badge is-offline">● 离线加密缓存</span>`;
 
       if (!filtered.length) {
-        listEl.innerHTML = `<div class="m-status-bar"><span>显示 0 / ${total} 条</span>${modeBadge}</div><div class="m-empty">当前筛选条件下暂无选题，点击「全部」即可恢复。</div>`;
+        listEl.innerHTML = `<div class="m-status-bar"><span>显示 0 / ${total} 条</span>${modeBadge}</div><div class="m-empty">${total ? '当前筛选条件下暂无选题，点击「全部」即可恢复。' : '当前板块暂无选题，等待同步飞书选题库后点右上角 ↻ 刷新。'}</div>`;
         return;
       }
 
-      listEl.innerHTML = `<div class="m-status-bar"><span>显示 <strong>${filtered.length}</strong> / ${total} 条</span>${modeBadge}</div>` +
-        filtered.map((it) => {
-          const sc = it.script || {};
-          const done = Boolean(state.doneMap[it.id]);
-          const sa = String(it.author || '').split(/[（|]/)[0].slice(0, 12);
-          return `
-            <article class="m-card ${done ? 'is-done' : ''}" data-open-seq="${it._seq}">
-              <div class="m-card-top">
-                <div class="m-tags">
-                  <span class="m-pill is-seq">#${String(it._seq).padStart(2, '0')}</span>
-                  ${it.is_new_batch ? `<span class="m-pill is-new">🆕 新增</span>` : ''}
-                  <span class="m-pill is-brand">${esc(it.tier)}</span>
-                  <span class="m-pill is-hot">🔥 ${fmtWan(it.total_inter)}</span>
-                </div>
-                <button type="button" class="m-done-dot ${done ? 'is-done' : ''}" data-toggle-done="${esc(it.id)}">${done ? '✅ 已拍' : '⬜ 未拍'}</button>
-              </div>
-              <h2 class="m-card-title">${esc(it.short_topic)}</h2>
-              <div class="m-card-meta">
-                <span>👤 ${esc(sa)}</span>
-                <span>⏱ ${esc(sc.estimated_duration || ((it.duration_s || 0) + '秒'))}</span>
-                <span>🏷 ${esc(it.category_tag || '爆款选题')}</span>
-              </div>
-              ${sc.hook_3s ? `<div class="m-card-hook"><strong>钩子：</strong>${esc(sc.hook_3s)}</div>` : ''}
-              <div class="m-card-acts">
-                <button type="button" class="m-btn m-btn-primary" data-detail-seq="${it._seq}">📖 看文案/拆解</button>
-                <button type="button" class="m-btn m-btn-accent" data-tp-seq="${it._seq}">🪟 悬浮提词</button>
-                <button type="button" class="m-btn" data-copy-seq="${it._seq}">📋 复制</button>
-              </div>
-            </article>`;
-        }).join('');
+      let bodyHtml = '';
+      if (state.filter.chip === 'DONE') {
+        bodyHtml = filtered.map(renderCardHtml).join('');
+      } else {
+        const undone = filtered.filter((it) => !state.doneMap[it.id]);
+        const done = filtered.filter((it) => state.doneMap[it.id]);
+        const topPart = undone.length
+          ? undone.map(renderCardHtml).join('')
+          : `<div class="m-all-done">🎉 本板块待拍已全部拍完！下方可展开已拍小组。</div>`;
+        const donePart = done.length
+          ? `<details class="m-done-group" id="m-done-group" ${undone.length === 0 || state.doneGroupOpen ? 'open' : ''}>
+              <summary class="m-done-summary"><span>✅ 已拍摄小组（${done.length} 条 · 已自动沉底）</span><span>展开 / 收起 ▾</span></summary>
+              <div class="m-done-list">${done.map(renderCardHtml).join('')}</div>
+            </details>`
+          : '';
+        bodyHtml = topPart + donePart;
+      }
+
+      listEl.innerHTML = `<div class="m-status-bar"><span>待拍 <strong>${filtered.filter((x) => !state.doneMap[x.id]).length}</strong> · 已拍 ${filtered.filter((x) => state.doneMap[x.id]).length}</span>${modeBadge}</div>` + bodyHtml;
+
+      const dg = listEl.querySelector('#m-done-group');
+      if (dg) dg.addEventListener('toggle', () => { state.doneGroupOpen = dg.open; });
 
       listEl.querySelectorAll('[data-toggle-done]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); saveDone(b.dataset.toggleDone); }; });
       listEl.querySelectorAll('[data-detail-seq]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); openDetail(Number(b.dataset.detailSeq)); }; });
       listEl.querySelectorAll('[data-tp-seq]').forEach((b) => {
         b.onclick = (e) => {
           e.stopPropagation();
-          const it = state.items.find((x) => x._seq === Number(b.dataset.tpSeq));
+          const it = activeList().find((x) => x._seq === Number(b.dataset.tpSeq));
           if (it) openTeleprompter(it);
         };
       });
       listEl.querySelectorAll('[data-copy-seq]').forEach((b) => {
         b.onclick = (e) => {
           e.stopPropagation();
-          const it = state.items.find((x) => x._seq === Number(b.dataset.copySeq));
+          const it = activeList().find((x) => x._seq === Number(b.dataset.copySeq));
           if (it) copyText(stripCues(it.script?.full_script || ''), '已复制提词器纯文案');
         };
       });
@@ -766,7 +852,7 @@
     });
 
     function renderDetail() {
-      const it = state.items.find((x) => x._seq === state.activeSeq);
+      const it = activeList().find((x) => x._seq === state.activeSeq);
       if (!it) return;
       const sc = it.script || {};
       const bd = it.breakdown || {};
@@ -823,33 +909,36 @@
         const cpTags = detailBody.querySelector('#m-cp-tags');
         if (cpTags) cpTags.onclick = () => copyText(tags.map((t) => (t.startsWith('#') ? t : '#' + t)).join(' '), '已复制全部话题标签');
       } else if (state.activeDtab === 'breakdown') {
+        const tierTxt = it.tier || it.platform || '飞书选题';
+        const authorTxt = it.fans ? `${it.author || '对标作者'} · ${fmtWan(it.fans)}粉` : (it.author || '飞书选题库');
         detailBody.innerHTML = `
           <div class="m-box">
             <div class="m-tags" style="margin-bottom:8px">
-              <span class="m-pill is-brand">${esc(it.tier)}</span>
-              <span class="m-pill">${esc(it.author)} · ${fmtWan(it.fans)}粉</span>
-              <span class="m-pill is-hot">🔥 总互动 ${fmtWan(it.total_inter)}</span>
+              <span class="m-pill is-brand">${esc(tierTxt)}</span>
+              <span class="m-pill">${esc(authorTxt)}</span>
+              ${it.total_inter ? `<span class="m-pill is-hot">🔥 总互动 ${fmtWan(it.total_inter)}</span>` : ''}
             </div>
-            <div class="m-card-meta" style="margin:0">
-              <span>📅 ${esc(it.publishedAt)}</span><span>👍 赞 ${fmtWan(m.likes)}</span>
-              <span>⭐ 藏 ${fmtWan(m.collects)}</span><span>💬 评 ${fmtWan(m.comments)}</span><span>🔁 转 ${fmtWan(m.shares)}</span>
-            </div>
+            ${(it.publishedAt || it.total_inter) ? `<div class="m-card-meta" style="margin:0">
+              ${it.publishedAt ? `<span>📅 ${esc(it.publishedAt)}</span>` : ''}
+              ${it.total_inter ? `<span>👍 赞 ${fmtWan(m.likes)}</span><span>⭐ 藏 ${fmtWan(m.collects)}</span><span>💬 评 ${fmtWan(m.comments)}</span><span>🔁 转 ${fmtWan(m.shares)}</span>` : ''}
+            </div>` : ''}
           </div>
           <div class="m-box is-hl"><h3>🎯 嫁接给耿学长的改造策略</h3><p>${esc(bd.adaptation_angle || '—')}</p></div>
           <div class="m-box"><h3>🔥 为什么能爆</h3><p>${esc(bd.why_viral || '—')}</p></div>
           <div class="m-box"><h3>🪝 前 3 秒钩子拆解</h3><p>${esc(bd.hook_analysis || '—')}</p></div>
           <div class="m-box"><h3>🧱 内容推进骨架</h3><ol>${(bd.structure_steps || []).map((s) => `<li>${esc(s)}</li>`).join('')}</ol></div>
-          <div class="m-box"><h3>📈 抖音推流机制拆解</h3><p>${esc(bd.douyin_algorithm_logic || '—')}</p></div>`;
+          <div class="m-box"><h3>📈 平台推流机制拆解</h3><p>${esc(bd.douyin_algorithm_logic || '—')}</p></div>`;
       } else {
         const orig = it.cleaned_original_transcript || it.raw_transcript || '';
+        const platName = it.platform || '抖音';
         detailBody.innerHTML = `
           <div class="m-box">
             <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-              ${it.url ? `<a class="m-btn m-btn-primary" style="flex:1;height:40px" href="${esc(it.url)}" target="_blank" rel="noopener">↗ 打开抖音原视频</a>` : ''}
-              <button type="button" class="m-btn" style="flex:1;height:40px" id="m-cp-orig">📄 复制原文案</button>
+              ${it.url ? `<a class="m-btn m-btn-primary" style="flex:1;height:40px" href="${esc(it.url)}" target="_blank" rel="noopener">↗ 打开${esc(platName)}原视频</a>` : ''}
+              ${orig ? `<button type="button" class="m-btn" style="flex:1;height:40px" id="m-cp-orig">📄 复制原文案</button>` : ''}
             </div>
             <h3>📝 对标爆款完整原文案</h3>
-            <div style="font-size:14.5px;line-height:1.75;color:#24312c">${fmtPlainParas(orig)}</div>
+            <div style="font-size:14.5px;line-height:1.75;color:#24312c">${orig ? fmtPlainParas(orig) : `<p>${esc(it.title || '暂无原文案')}</p>`}</div>
           </div>`;
         const cpO = detailBody.querySelector('#m-cp-orig');
         if (cpO) cpO.onclick = () => copyText(orig, '已复制爆款原文案');
@@ -1218,7 +1307,9 @@
         const payload = await decryptEnvelope(env, pass);
         state.passphrase = pass;
         state.updatedAt = payload.updated_at || '';
+        state.topicUpdatedAt = payload.topic_updated_at || '';
         state.items = normalizeItems(payload.items || []);
+        state.topicItems = normalizeItems(payload.topic_items || []);
         state.doneMap = { ...(payload.done || {}), ...loadLocalDone() };
         if (remember) {
           try { localStorage.setItem(PASS_KEY, pass); } catch {}
@@ -1247,6 +1338,7 @@
       try { localStorage.removeItem(PASS_KEY); } catch {}
       state.passphrase = '';
       state.items = [];
+      state.topicItems = [];
       appShell.hidden = true;
       lockPass.value = '';
       lockErr.textContent = '';
